@@ -2,6 +2,7 @@ import itertools
 import os
 import sys
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,17 +39,18 @@ def executor():
 class RuntimeTests(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.object(TaskExecutor, 'next_task', TaskExecutor.next_task))
+        self.enterContext(patch.object(TaskExecutor, 'next_trigger_delay', TaskExecutor.next_trigger_delay))
         self.enterContext(patch.dict(os.environ, OK_WW_RUNTIME='auto'))
 
     def test_missing_or_old_extension_keeps_upstream(self):
-        original = TaskExecutor.next_task
-        for module in (None, SimpleNamespace()):
+        original = TaskExecutor.next_task, TaskExecutor.next_trigger_delay
+        for module in (None, SimpleNamespace(), SimpleNamespace(select_task=lambda ex: None)):
             with self.subTest(module=module), patch.dict(sys.modules, ok_script_runtime=module):
                 install()
-                self.assertIs(TaskExecutor.next_task, original)
+                self.assertEqual((TaskExecutor.next_task, TaskExecutor.next_trigger_delay), original)
                 with patch.dict(os.environ, OK_WW_RUNTIME='rust'), self.assertRaises(ImportError):
                     install()
-                self.assertIs(TaskExecutor.next_task, original)
+                self.assertEqual((TaskExecutor.next_task, TaskExecutor.next_trigger_delay), original)
 
     def test_upstream_opt_out(self):
         original = TaskExecutor.next_task
@@ -65,7 +67,9 @@ class RuntimeTests(unittest.TestCase):
 class RustSelectionTests(unittest.TestCase):
     def setUp(self):
         self.upstream = TaskExecutor.next_task
+        self.upstream_delay = TaskExecutor.next_trigger_delay
         self.enterContext(patch.object(TaskExecutor, 'next_task', self.upstream))
+        self.enterContext(patch.object(TaskExecutor, 'next_trigger_delay', self.upstream_delay))
         required = os.environ.get('OK_WW_RUNTIME') == 'rust'
         self.enterContext(patch.dict(os.environ, OK_WW_RUNTIME='rust'))
         try:
@@ -110,10 +114,85 @@ class RustSelectionTests(unittest.TestCase):
         os.environ['OK_WW_RUNTIME'] = 'upstream'
         install()
         self.assertIs(TaskExecutor.next_task, self.upstream)
+        self.assertIs(TaskExecutor.next_trigger_delay, self.upstream_delay)
         del os.environ['OK_WW_RUNTIME']
         install()
         self.assertIsNot(TaskExecutor.next_task, self.upstream)
+        self.assertIsNot(TaskExecutor.next_trigger_delay, self.upstream_delay)
         self.assertEqual(self.executor.next_task(), (None, False, False))
+
+    def test_delay_matches_upstream(self):
+        ex = self.executor
+        self.assertIsNot(TaskExecutor.next_trigger_delay, self.upstream_delay)
+        disabled = SimpleNamespace(enabled=False)
+        immediate = SimpleNamespace(enabled=True, trigger_interval=0)
+        negative = SimpleNamespace(enabled=True, trigger_interval=-1)
+        slow = SimpleNamespace(enabled=True, trigger_interval=5, last_trigger_time=10.0)
+        fast = SimpleNamespace(enabled=True, trigger_interval=0.1, last_trigger_time=10.0)
+        for tasks in ([], [disabled, immediate, negative], [slow], [fast, slow], [slow, disabled, fast]):
+            ex.trigger_tasks = tasks
+            for now in (9.0, 10.0, 10.05, 10.1, 12.0, 15.0, 20.0):
+                with self.subTest(tasks=tasks, now=now), patch('time.time', return_value=now):
+                    self.assertEqual(ex.next_trigger_delay(default=0.25), self.upstream_delay(ex, 0.25))
+        ex.trigger_tasks = []
+        self.assertIsNone(ex.next_trigger_delay(None))
+
+    def test_idle_executor_waits_until_next_deadline(self):
+        ex = self.executor
+        ex.paused = False
+        ex.trigger_tasks = [Task(ready=False)]
+        ex.trigger_tasks[0].trigger_interval = 5
+        ex.trigger_tasks[0].last_trigger_time = 10
+        waits = []
+
+        def wait(timeout, version):
+            waits.append((timeout, version))
+            ex.stop()
+
+        with patch('time.time', return_value=12.0), patch.object(ex, 'destroy'), \
+                patch.object(ex, '_wait_for_activity', wait):
+            ex.execute()
+        self.assertEqual(waits, [(3.0, 0)])
+
+    def test_stop_interrupts_real_idle_wait(self):
+        ex = self.executor
+        ex.paused = False
+        task = Task(ready=False)
+        task.trigger_interval = 60
+        task.last_trigger_time = time.time()
+        ex.trigger_tasks = [task]
+        waiting = threading.Event()
+        condition = ex._wake_condition
+        original_wait = condition.wait
+
+        def wait(timeout):
+            waiting.set()
+            return original_wait(timeout)
+
+        with patch.object(condition, 'wait', wait), patch.object(ex, 'destroy') as destroy:
+            thread = threading.Thread(target=ex.execute, daemon=True)
+            thread.start()
+            try:
+                self.assertTrue(waiting.wait(timeout=3))
+            finally:
+                ex.stop()
+                thread.join(timeout=3)
+            self.assertFalse(thread.is_alive())
+            destroy.assert_called_once_with()
+
+    def test_sleep_can_replace_the_trigger_list_and_reset_the_cursor(self):
+        ex = self.executor
+        ex.trigger_tasks = [Task()]
+        ex.trigger_task_index = 0
+        replacement = Task()
+
+        def replace_tasks(_):
+            ex.trigger_tasks = [Task(), replacement]
+            ex.trigger_task_index = 0
+
+        ex.sleep = replace_tasks
+        self.assertEqual(ex.next_task(), (replacement, True, True))
+        self.assertEqual(ex.trigger_task_index, 1)
 
     def test_priority_exit_and_repeat_install(self):
         ex = self.executor

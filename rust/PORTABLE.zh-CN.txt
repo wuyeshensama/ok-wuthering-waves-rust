@@ -1,0 +1,11 @@
+OK-WW Rust 便携版（Windows x64）
+
+1. 将整个 ZIP 解压到可写的新目录。不要在压缩包中运行，也不要只复制 EXE。
+2. 双击 ok-ww.exe。已包含 Python、Rust 调度扩展、Qt、OCR 模型和识别模板，无需另装 Python 或 Rust。
+3. 使用部分 PC 功能时，程序可能请求管理员权限。请先确认文件来源。本独立构建未经代码签名。
+
+本版关闭了上游 PyAppify 自动更新。更新时先退出程序，备份 configs 目录，再将新版解压到新目录。
+下载和对应源码：https://github.com/wuyeshensama/ok-wuthering-waves-rust/releases
+
+基于 https://github.com/ok-oldking/ok-wuthering-waves 修改，项目许可见 LICENSE.txt。
+README.md 含上游项目说明。上游安装器和更新渠道不适用于本便携版。

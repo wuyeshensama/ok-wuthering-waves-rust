@@ -10,7 +10,9 @@ $env:OK_WW_RUNTIME = 'rust'
 Remove-Item Env:OK_WW_RUNTIME
 ```
 
-脚本将编译结果复制到根目录的 `ok_script_runtime.pyd`。从 0.1.0 升级时需要重新构建。0.2.0 导出 `select_task(executor)`，不再创建 `TaskScheduler` 实例。
+脚本将编译结果复制到根目录的 `ok_script_runtime.pyd`。从 0.2.0 或更早的版本升级时需要重新构建。0.3.0 必须同时提供 `select_task(executor)` 和 `next_trigger_delay(tasks, now)`。
+
+`src/scheduler.rs` 只依赖 Rust 标准库，负责轮转和最早到期时间的计算。`src/lib.rs` 通过 PyO3 读写执行器状态并调用 Python 任务。时间单位为秒，与上游 `time.time()` 一致。
 
 [Python 适配器](../../src/ok_script_runtime.py)处理退出及加锁队列。Rust 先检查普通一次性任务，再轮转触发任务。索引只保存在 `executor.trigger_task_index`。跨轮时，Rust 先重置索引并调用 `trigger_sleep()`，再判断任务是否到期。
 

@@ -1,11 +1,13 @@
 import logging
 import os
+import time
 
 from ok.task.TaskExecutor import TaskExecutor
 
 
 logger = logging.getLogger(__name__)
 _upstream_next_task = TaskExecutor.next_task
+_upstream_delay = TaskExecutor.next_trigger_delay
 
 
 def install():
@@ -13,20 +15,21 @@ def install():
     if mode not in ('auto', 'upstream', 'rust'):
         raise ValueError('OK_WW_RUNTIME must be auto, upstream or rust')
 
+    if mode != 'upstream':
+        try:
+            from ok_script_runtime import next_trigger_delay, select_task
+        except ImportError as error:
+            if mode == 'rust':
+                raise ImportError('Rebuild ok_script_runtime.pyd with rust/build-runtime.ps1') from error
+            logger.warning('Using upstream scheduler: %s', error)
+            mode = 'upstream'
+
     if mode == 'upstream':
         TaskExecutor.next_task = _upstream_next_task
+        TaskExecutor.next_trigger_delay = _upstream_delay
         return
 
-    try:
-        from ok_script_runtime import select_task
-    except ImportError as error:
-        if mode == 'rust':
-            raise ImportError('Build ok_script_runtime.pyd with rust/build-runtime.ps1') from error
-        TaskExecutor.next_task = _upstream_next_task
-        logger.warning('Using upstream scheduler: %s', error)
-        return
-
-    if TaskExecutor.next_task is not _upstream_next_task:
+    if TaskExecutor.next_task is not _upstream_next_task and TaskExecutor.next_trigger_delay is not _upstream_delay:
         return
 
     def next_task(executor):
@@ -39,5 +42,10 @@ def install():
                     return task, True, False
         return select_task(executor)
 
+    def delay(executor, default=1.0):
+        seconds = next_trigger_delay(executor.trigger_tasks, time.time())
+        return default if seconds is None else seconds
+
     TaskExecutor.next_task = next_task
-    logger.info('Using Rust scheduler')
+    TaskExecutor.next_trigger_delay = delay
+    logger.info('Using Rust scheduler and trigger timer')

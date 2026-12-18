@@ -1,7 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
+import sys
+from importlib.metadata import distribution
+from importlib.util import find_spec
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules, copy_metadata
 
 
 def collect_namespace_submodules(root, name):
@@ -25,9 +28,17 @@ datas = [
     ('icons', 'icons'),
     ('i18n', 'i18n'),
     ('readme', 'readme'),
-    ('ok_templates', 'ok_templates'),
-    ('ok_script_runtime.pyd', '.'),
+    ('LICENSE.txt', '.'),
+    ('README.md', '.'),
+    ('rust/PORTABLE.zh-CN.txt', '.'),
+    (str(Path(sys.base_prefix) / 'LICENSE.txt'), 'licenses/python'),
 ]
+for package in ('ok-pyside-minimal', 'ok-opencv-minimal', 'openvino-minimal', 'onnxocr-ppocrv6', 'opencc'):
+    for file in distribution(package).files:
+        if file.parts[1:2] == ('licenses',):
+            datas.append((str(file.locate()), f'licenses/{package}'))
+native = Path(find_spec('ok').origin).parent / '_bin' / 'ok_script_native.*.pyd'
+datas += copy_metadata('ok-script')
 datas += collect_data_files('ok')
 datas += collect_data_files('onnxocr')
 datas += collect_data_files('openvino')
@@ -41,7 +52,8 @@ hiddenimports = [
     'win32api', 'win32gui', 'win32con',
     'win32process', 'win32event', 'win32clipboard',
 ]
-hiddenimports += collect_submodules('ok')
+# ok.gui redirects submodules to ok.ui.qt at runtime. Keep the alias package itself.
+hiddenimports += collect_submodules('ok', filter=lambda name: not name.startswith('ok.gui.'))
 hiddenimports += collect_submodules('src')
 hiddenimports += collect_namespace_submodules('src/task', 'src.task')
 hiddenimports += collect_namespace_submodules('src/char', 'src.char')
@@ -51,7 +63,7 @@ hiddenimports += collect_namespace_submodules('src/scene', 'src.scene')
 a = Analysis(
     ['main.py'],
     pathex=['.'],
-    binaries=[],
+    binaries=[(str(native), 'ok/_bin')],
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
@@ -69,7 +81,7 @@ exe = EXE(
     name='ok-ww',
     debug=False,
     bootloader_ignore_signals=False,
-    uac_admin=True,
+    uac_admin=False,
     contents_directory='.',
     strip=False,
     upx=False,

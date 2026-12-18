@@ -11,7 +11,7 @@
 
 请使用 Windows x64 和 CPython 3.12。脚本会创建 `.venv`，安装 `requirements.txt` 中的依赖，然后启动 `main.py`。测试包默认强制加载 Rust，扩展不可用时会报错。对照原版时，先在 PowerShell 中执行 `$env:OK_WW_RUNTIME = 'upstream'`。执行 `Remove-Item Env:OK_WW_RUNTIME` 后恢复脚本默认值。
 
-Rust 选择普通一次性任务和触发任务。游戏识别、设备输入及自动化行为仍由原版 `ok-script` 和 OK-WW 代码执行。
+Rust 选择普通一次性任务和触发任务，并计算空闲时的等待时长。实际等待、唤醒、游戏识别和设备输入仍由 `ok-script` 和 OK-WW 执行。
 
 ## 指定任务
 

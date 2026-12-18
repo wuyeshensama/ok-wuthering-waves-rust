@@ -1,7 +1,7 @@
 # ok-wuthering-waves-rust
 OK-WW with a Rust task selector via PyO3. Based on ok-oldking/ok-wuthering-waves.
 
-[Rust Runtime 0.2.0](docs/development/rust-ok-script-runtime.zh-CN.md) · [Build and test](rust/ok-script-runtime/README.zh-CN.md)
+[Windows x64 ZIP](https://github.com/wuyeshensama/ok-wuthering-waves-rust/releases/download/rust-0.3.0/ok-ww-rust-0.3.0-win-x64.zip) | [Rust Runtime 0.3.0](docs/development/rust-ok-script-runtime.zh-CN.md) · [Build and test](rust/ok-script-runtime/README.zh-CN.md)
 
 <div align="center">
   <h1 align="center">
