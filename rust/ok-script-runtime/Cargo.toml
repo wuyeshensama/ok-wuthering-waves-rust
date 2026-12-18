@@ -1,0 +1,11 @@
+[package]
+name = "ok-script-runtime"
+version = "0.2.0"
+edition = "2024"
+
+[lib]
+name = "ok_script_runtime"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.28", features = ["extension-module"] }
